@@ -3,7 +3,7 @@
 ### End-to-End Visual UAV Interception in Simulation
 
 <p align="center">
-  <strong>English</strong> | <a href="README.zh-CN.md">Simplified Chinese</a>
+  <strong>English</strong> | <a href="README.zh-CN.md">中文</a>
 </p>
 
 <p align="center">
@@ -38,8 +38,6 @@ The simulation runs on ROS 2, PX4, and Gazebo. One UAV follows a prescribed path
   <p><em>Minimum separation 0.427 m · t = 2.46 s</em></p>
 </div>
 
-The replay synchronizes the onboard view with its attention overlay, the Gazebo spectator view, and a top-down plot of the paths and relative distance.
-
 ### 2. Circular and Sinusoidal Flights
 
 <table align="center">
@@ -53,7 +51,6 @@ The replay synchronizes the onboard view with its attention overlay, the Gazebo 
   </tr>
 </table>
 
-<p align="center"><em>Select any replay to view it at full size.</em></p>
 
 ---
 
@@ -93,7 +90,6 @@ In the Gazebo park scene, an episode counts as a success if the two x500 UAVs to
 | Stop and Go | 3/4 | 4/4 | 7/8 | 87.5% |
 | **Overall** | **17/20** | **14/20** | **31/40** | **77.5%** |
 
-[Episode results and acceptance criteria](assets/docs/RESULTS.md)
 
 ---
 
