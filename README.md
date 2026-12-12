@@ -1,9 +1,9 @@
 # AeroIntercept
 
-### End-to-End Visual UAV Interception in Simulation（端到端视觉策略的无人机拦截仿真平台）
+### End-to-End Visual UAV Interception in Simulation
 
 <p align="center">
-  <strong>English</strong> | <a href="README.zh-CN.md">中文</a>
+  <strong>English</strong> | <a href="README.zh-CN.md">Simplified Chinese</a>
 </p>
 
 <p align="center">
@@ -66,7 +66,7 @@ The replay synchronizes the onboard view with its attention overlay, the Gazebo 
 ### Diagram Symbols and Dimensions
 
 | Diagram label | Symbols and dimensions | Meaning |
-| :--- | :--- | :--- |
+| :---: | :---: | :---: |
 | **RGB frames** | I<sub>t−1</sub>, I<sub>t</sub> | Previous and current RGB frames, each 640 × 640 pixels. |
 | **Flight state · Linear velocity** | v = (v<sub>x</sub>, v<sub>y</sub>, v<sub>z</sub>) | Three components of the UAV’s current velocity along the x, y, and z axes. |
 | **Flight state · Angular velocity** | ω = (ω<sub>x</sub>, ω<sub>y</sub>, ω<sub>z</sub>) | Three components of the UAV’s current angular velocity about the x, y, and z axes. |
@@ -85,7 +85,7 @@ The subscript **cmd** distinguishes the Actor’s **four commands** from the UAV
 In the Gazebo park scene, an episode counts as a success if the two x500 UAVs touch or their centers come within 0.5 m of each other.
 
 | Target motion | Seed 10000 | Seed 11000 | Total | Success rate |
-| :--- | ---: | ---: | ---: | ---: |
+| :---: | :---: | :---: | :---: | :---: |
 | Circular | 3/4 | 3/4 | 6/8 | 75% |
 | Sinusoidal | 4/4 | 3/4 | 7/8 | 87.5% |
 | Random Walk | 3/4 | 1/4 | 4/8 | 50% |
