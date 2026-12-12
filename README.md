@@ -1,97 +1,108 @@
 # AeroIntercept
 
-**English** | [简体中文](README.zh-CN.md)
+### End-to-End Visual UAV Interception in Simulation（基于端到端视觉策略的无人机拦截仿真平台）
 
-### End-to-End Interception and Simulation Validation for Autonomous UAVs
+<p align="center">
+  <strong>English</strong> | <a href="README.zh-CN.md">中文</a>
+</p>
 
-<div align="center">
+<p align="center">
+  <a href="#demo"><img src="https://img.shields.io/badge/%E2%96%B6-View%20demos-ff69b4?style=for-the-badge" alt="View demos"></a>
+  <a href="https://px4.io/"><img src="https://img.shields.io/badge/PX4-SITL-007ec6.svg" alt="PX4 SITL"></a>
+  <a href="https://docs.ros.org/en/humble/"><img src="https://img.shields.io/badge/ROS_2-Humble-97ca00.svg" alt="ROS 2 Humble"></a>
+  <a href="https://gazebosim.org/"><img src="https://img.shields.io/badge/Gazebo-Harmonic-97ca00.svg" alt="Gazebo Harmonic"></a>
+  <a href="https://pytorch.org/"><img src="https://img.shields.io/badge/PyTorch-BC%20%2F%20PPO-dab100.svg" alt="PyTorch BC / PPO"></a>
+</p>
 
-[![Gazebo](https://img.shields.io/badge/Gazebo-Harmonic-F58113.svg)](https://gazebosim.org/)
-[![PX4](https://img.shields.io/badge/PX4-SITL-0057B8.svg)](https://px4.io/)
-[![ROS 2](https://img.shields.io/badge/ROS_2-Humble-22314E.svg)](https://docs.ros.org/en/humble/)
-[![PyTorch](https://img.shields.io/badge/PyTorch-BC%20%2F%20PPO-EE4C2C.svg)](https://pytorch.org/)
+> AeroIntercept is a simulation platform for studying visual tracking and contact interception between UAVs. Researchers can collect expert demonstrations, train vision policies, and compare performance across target motion patterns in the same environment.
 
-</div>
+---
 
-AeroIntercept is a research platform for visual tracking and contact interception of moving UAV targets.
-It integrates onboard vision policies, learning algorithms, and Gazebo/PX4 physics simulation
-into a trainable and evaluable system. The policy takes consecutive RGB images and the UAV's
-own flight state as input, and outputs 3D velocity and yaw-rate commands.
+## Project Overview
 
-## Key Features
+The simulation runs on ROS 2, PX4, and Gazebo. One UAV follows a prescribed path while the other responds to onboard images and its own flight state.
 
-- **Vision and flight-state fusion**: Two RGB frames provide visual information, while linear and angular velocities describe the UAV's own motion.
-- **End-to-end control**: ResNet-18 multiscale encoding, spatial attention, and a Transformer jointly produce actions without a separate target detector.
-- **Learning and simulation loop**: Includes entry points for expert data collection, behavior cloning (BC), asymmetric Actor-Critic PPO, and model export.
-- **Multiple evaluation scenarios**: Supports circular, sinusoidal, smooth random-walk, figure-eight, and stop-and-go target motion, with separate training and held-out scenarios.
+- **Vision and flight-state fusion** combines two consecutive RGB frames with the UAV’s linear and angular velocities.
+- **End-to-end control** uses ResNet-18, spatial attention, and a Transformer to generate commands without a separate target detector.
+- **Policy training** supports expert data collection, behavior cloning (BC), asymmetric Actor-Critic PPO, and model export.
+- **Simulation evaluation** covers circular, sinusoidal, smooth random-walk, figure-eight, and stop-and-go trajectories, with separate training and held-out scenarios.
+
+---
 
 ## Demo
 
-Synchronized 3-view closed-loop interception demos (**Interceptor FPV with live spatial attention** + **Gazebo 3D spectator view** + **2D top-view trajectory & relative distance**):
+### 1. Figure-Eight Replay
+
+<div align="center">
+  <a href="assets/demos/demo_figure_eight.gif"><img src="assets/demos/demo_figure_eight.gif" alt="Three synchronized views of a figure-eight flight" width="80%"></a>
+  <p><em>Minimum separation 0.427 m · t = 2.46 s</em></p>
+</div>
+
+The replay synchronizes the onboard view with its attention overlay, the Gazebo spectator view, and a top-down plot of the paths and relative distance.
+
+### 2. Circular and Sinusoidal Flights
 
 <table align="center">
   <tr>
-    <td align="center" width="50%">
-      <strong>Figure-Eight Target</strong> (<code>min d = 0.427 m</code>, <code>t = 2.46 s</code>)<br>
-      <img src="assets/demos/demo_figure_eight.gif" alt="AeroIntercept Figure-Eight 3-view demo" width="100%">
-    </td>
-    <td align="center" width="50%">
-      <strong>Sinusoidal Target</strong> (<code>min d = 0.366 m</code>)<br>
-      <img src="assets/demos/demo_sinusoidal.gif" alt="AeroIntercept Sinusoidal 3-view demo" width="100%">
-    </td>
+    <td align="center" width="50%"><a href="assets/demos/demo_circle.gif"><img src="assets/demos/demo_circle.gif" alt="Circular flight replay" width="100%"></a><br><strong>Circular</strong></td>
+    <td align="center" width="50%"><a href="assets/demos/demo_sinusoidal.gif"><img src="assets/demos/demo_sinusoidal.gif" alt="Sinusoidal flight replay" width="100%"></a><br><strong>Sinusoidal</strong></td>
   </tr>
   <tr>
-    <td align="center" width="50%">
-      <strong>Circular Target</strong> (<code>min d = 0.486 m</code>, <code>t = 2.36 s</code>)<br>
-      <img src="assets/demos/demo_circle.gif" alt="AeroIntercept Circle 3-view demo" width="100%">
-    </td>
-    <td align="center" width="50%">
-      <strong>More Scenarios</strong><br>
-      <!-- Placeholder for 4th demo GIF (e.g., demo_stop_go.gif / demo_random_walk.gif) -->
-      <em>Coming Soon</em>
-    </td>
+    <td align="center">Minimum separation 0.486 m · t = 2.36 s</td>
+    <td align="center">Minimum separation 0.366 m</td>
   </tr>
 </table>
 
+<p align="center"><em>Select any replay to view it at full size.</em></p>
+
+---
+
 ## Model Architecture
 
-![AeroIntercept model architecture: two-frame visual encoding, flight-state fusion, action output, and a separate Critic](assets/docs/figures/current_model_architecture.png)
+<p align="center">
+  <a href="assets/docs/figures/current_model_architecture.png"><img src="assets/docs/figures/current_model_architecture.png" alt="Two-frame visual encoding, flight-state fusion, and a separate Critic" width="90%"></a>
+</p>
 
-The Actor takes two **640 × 640 RGB** frames and a **6-dimensional flight state**
-(three-axis linear velocity and three-axis angular velocity). ResNet-18 multiscale encoding
-and a two-frame Transformer fuse these inputs to produce control actions. Image attention
-provides yaw feedback, and auxiliary prediction heads are used only for training supervision.
-A separate Critic is used only during PPO training; target ground truth is never fed to the Actor.
+### Diagram Symbols and Dimensions
 
-## Simulation Environment
+| Diagram label | Symbols and dimensions | Meaning |
+| :--- | :--- | :--- |
+| **RGB frames** | I<sub>t−1</sub>, I<sub>t</sub> | Previous and current RGB frames, each 640 × 640 pixels. |
+| **Flight state · Linear velocity** | v = (v<sub>x</sub>, v<sub>y</sub>, v<sub>z</sub>) | Three components of the UAV’s current velocity along the x, y, and z axes. |
+| **Flight state · Angular velocity** | ω = (ω<sub>x</sub>, ω<sub>y</sub>, ω<sub>z</sub>) | Three components of the UAV’s current angular velocity about the x, y, and z axes. |
+| **ResNet-18** | F<sub>t−1</sub>, F<sub>t</sub> | Multiscale visual features extracted from the previous and current frames. |
+| **Two-frame Transformer** | 2 frames of features + 6D flight state | Combines visual features with the UAV’s own motion. The Actor receives no target ground truth. |
+| **Yaw feedback** | Green arrow | Yaw feedback from spatial attention. |
+| **Actor output · 3D velocity** | v<sub>x,cmd</sub>, v<sub>y,cmd</sub>, v<sub>z,cmd</sub> | Three commanded velocity components, one along each axis. |
+| **Actor output · Yaw rate** | ψ̇<sub>cmd</sub> | One command for the rate of change of heading. |
 
-Built on **Gazebo Harmonic + PX4 SITL + ROS 2 Humble**, the environment features two x500 UAVs
-in a park scene. The target follows constrained cooperative motion, while the interceptor
-executes policy velocity commands through the PX4 Offboard interface.
-Each episode starts with approximately **10 m** between the UAV centers. Success is defined
-as physical contact or a minimum center-to-center distance of **≤0.5 m** within a simulation step.
+The subscript **cmd** distinguishes the Actor’s **four commands** from the UAV’s **six state variables**. The auxiliary heads and separate PPO Critic below the dashed line are used only during training.
 
-## Closed-Loop Results
+---
 
-The retained checkpoint (adaptive-lead five-mode expert + DAgger corrective BC with horizontal-flip augmentation and near-target weighting) was evaluated on five target motion patterns, with four episodes per pattern (`contact_intercept_v1`):
+## Closed-Loop Simulation Results
 
-| Target Motion | Circular | Sinusoidal | Random Walk | Figure Eight | Stop and Go | Overall |
-|---|---|---|---|---|---|---|
-| Hit Rate (`seed 10000`) | 3/4 (75%) | **4/4 (100%)** | 3/4 (75%) | **4/4 (100%)** | 3/4 (75%) | **17/20 (85%)** |
-| Hit Rate (`seed 11000`) | 3/4 (75%) | 3/4 (75%) | 1/4 (25%) | 3/4 (75%) | **4/4 (100%)** | **14/20 (70%)** |
+In the Gazebo park scene, an episode counts as a success if the two x500 UAVs touch or their centers come within 0.5 m of each other.
 
-Successful episodes reached contact in an average of **2.31–2.32 s** of simulation time (40-episode combined hit rate: **31/40 = 77.5%**, up from 22/40 = 55.0%; figure-eight improved from 1/8 to **7/8 = 87.5%**).
-See [Results and Acceptance Criteria](assets/docs/RESULTS.md) for formal acceptance criteria
-and per-episode data.
+| Target motion | Seed 10000 | Seed 11000 | Total | Success rate |
+| :--- | ---: | ---: | ---: | ---: |
+| Circular | 3/4 | 3/4 | 6/8 | 75% |
+| Sinusoidal | 4/4 | 3/4 | 7/8 | 87.5% |
+| Random Walk | 3/4 | 1/4 | 4/8 | 50% |
+| Figure Eight | 4/4 | 3/4 | 7/8 | 87.5% |
+| Stop and Go | 3/4 | 4/4 | 7/8 | 87.5% |
+| **Overall** | **17/20** | **14/20** | **31/40** | **77.5%** |
+
+[Episode results and acceptance criteria](assets/docs/RESULTS.md)
+
+---
 
 ## Quick Start
 
-Follow the [Usage Guide](assets/docs/GUIDE.md) to set up simulation dependencies and the Python
-environment, then verify the machine-specific paths in the
-[main configuration](configs/gazebo_feedback.yaml). Datasets and training artifacts are not
-distributed through Git. The retained checkpoint, `assets/models/best.pt`, is included in the repository.
+Follow the [Usage Guide](assets/docs/GUIDE.md) to set up the environment and check the local paths in the [configuration](configs/gazebo_feedback.yaml).
+The repository includes the model checkpoint at `assets/models/best.pt`.
 
-From the project root, activate the environment and launch the visual demo:
+Run the following commands from the project root.
 
 ```bash
 conda activate AeroIntercept
@@ -103,22 +114,3 @@ python -m aerointercept.gazebo.scripts.evaluate \
   --mode circle --episodes 4 --seed 10016 \
   --output "artifacts/runs/experiments/demo_$(date +%Y%m%d_%H%M%S)/evaluation.json"
 ```
-
-Supported `--mode` values are `circle / sinusoidal / random_walk / figure_eight / stop_go`.
-Add `--headless` to disable the graphical interface, or press `Ctrl+C` to stop the run.
-
-## Project Structure
-
-| Directory | Contents |
-|---|---|
-| `aerointercept/` | Policy models, training algorithms, Gazebo/PX4 interfaces, and 3-view evaluation tools |
-| `configs/` | Model, training, and simulation configurations |
-| `assets/demos/` | Synchronized 3-view interception demo GIFs |
-| `assets/models/` | Retained checkpoint (`best.pt`) and training provenance metadata |
-| `assets/docs/` | Usage guide, results ledger, and architecture figures |
-| `assets/gazebo/` | Gazebo world and UAV model assets |
-| `tests/` | Regression and physics-consistency unit tests |
-
-The local `artifacts/` directory stores datasets, trained checkpoints, and evaluation reports
-(not distributed through Git). See [Results and Acceptance Criteria](assets/docs/RESULTS.md)
-for training results, closed-loop evaluations, and formal acceptance criteria.
