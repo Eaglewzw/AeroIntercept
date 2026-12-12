@@ -1,6 +1,6 @@
 # AeroIntercept
 
-### 基于端到端视觉策略的无人机拦截仿真平台 (End-to-End Visual UAV Interception in Simulation)
+### 端到端视觉策略的无人机拦截仿真平台 (End-to-End Visual UAV Interception in Simulation)
 
 <p align="center">
   <a href="README.md">English</a> | <strong>中文</strong>
