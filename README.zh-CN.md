@@ -29,9 +29,31 @@ AeroIntercept 面向移动无人机目标的视觉跟踪与接触式拦截研究
 
 ## 效果展示
 
-<div align="center">
-  <img src="assets/video.gif" alt="AeroIntercept 仿真演示" width="900">
-</div>
+同步三视图闭环拦截演示（**机载 FPV + 实时空间注意力锁定**、**Gazebo 3D 第三视角**、**2D 俯视轨迹与相对距离曲线**）：
+
+<table align="center">
+  <tr>
+    <td align="center" width="50%">
+      <strong>八字机动（Figure-Eight）</strong>（<code>最小距 0.427 m</code>，<code>2.46 s</code>）<br>
+      <img src="assets/demos/demo_figure_eight.gif" alt="AeroIntercept 八字机动三视图演示" width="100%">
+    </td>
+    <td align="center" width="50%">
+      <strong>正弦机动（Sinusoidal）</strong>（<code>最小距 0.366 m</code>）<br>
+      <img src="assets/demos/demo_sinusoidal.gif" alt="AeroIntercept 正弦机动三视图演示" width="100%">
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <strong>圆周机动（Circle）</strong>（<code>最小距 0.486 m</code>，<code>2.36 s</code>）<br>
+      <img src="assets/demos/demo_circle.gif" alt="AeroIntercept 圆周机动三视图演示" width="100%">
+    </td>
+    <td align="center" width="50%">
+      <strong>更多场景</strong><br>
+      <!-- 第 4 张演示 GIF 占位（如 demo_stop_go.gif / demo_random_walk.gif） -->
+      <em>待补充</em>
+    </td>
+  </tr>
+</table>
 
 
 
@@ -51,14 +73,14 @@ Actor 输入两帧 **640 × 640 RGB** 图像与 **6 维自身状态**（三轴�
 
 ## 闭环结果
 
-保留权重（五场景纠偏 BC 模型）在五种目标运动、各 4 回合的开发评估中（`contact_intercept_v1`，seed 10000）：
+保留权重（自适应前置时间专家 + 五场景 DAgger 纠偏 BC，启用水平翻转增强与 2.5 m 末段加权）在五种目标运动、各 4 回合的开发评估中（`contact_intercept_v1`）：
 
 | 目标运动 | 圆周 | 正弦 | 随机游走 | 八字 | 启停 | 整体 |
 |---|---|---|---|---|---|---|
-| 命中率 | 3/4 | 4/4 | 2/4 | 0/4 | 3/4 | **12/20（60%）** |
+| 命中率（`seed 10000`） | 3/4 (75%) | **4/4 (100%)** | 3/4 (75%) | **4/4 (100%)** | 3/4 (75%) | **17/20（85%）** |
+| 命中率（`seed 11000`） | 3/4 (75%) | 3/4 (75%) | 1/4 (25%) | 3/4 (75%) | **4/4 (100%)** | **14/20（70%）** |
 
-成功回合平均 **2.4–3.0 s** 仿真时间即完成接触；失败集中在植被接触、出画与目标丢失，
-八字场景仍是当前短板，独立种子复测为 10/20。项目仍处于研究验证阶段，
+成功回合平均 **2.31–2.32 s** 仿真时间即完成接触；40 回合汇总命中率由 22/40（55.0%）提升至 **31/40（77.5%）**，原最大短板八字场景由 1/8 提升至 **7/8（87.5%）**。
 正式验收标准与逐回合数据见[结果与验收](assets/docs/RESULTS.md)。
 
 ## 快速体验
@@ -87,10 +109,13 @@ python -m aerointercept.gazebo.scripts.evaluate \
 
 | 目录 | 内容 |
 |---|---|
-| `aerointercept/` | 策略模型、训练算法、仿真接口与评估工具 |
+| `aerointercept/` | 策略模型、训练算法、仿真接口与三视图评估录制工具 |
 | `configs/` | 模型、训练与仿真配置 |
-| `assets/` | 场景资源、架构图和项目文档 |
-| `tests/` | 回归测试 |
+| `assets/demos/` | 同步三视图闭环拦截演示 GIF |
+| `assets/models/` | 随仓库提供的保留权重（`best.pt`）与训练溯源元数据 |
+| `assets/docs/` | 使用指南、实验台账与模型架构图 |
+| `assets/gazebo/` | Gazebo 场景与无人机模型资源 |
+| `tests/` | 回归测试与物理一致性单元测试 |
 
 本地 `artifacts/` 存放数据集、训练权重与评估报告（不随 Git 分发）。
 训练结果、闭环评估与正式验收标准见[结果与验收](assets/docs/RESULTS.md)。

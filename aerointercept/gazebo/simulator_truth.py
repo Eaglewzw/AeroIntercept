@@ -10,15 +10,18 @@ from gz.msgs10.pose_v_pb2 import Pose_V
 from gz.msgs10.contacts_pb2 import Contacts
 from gz.msgs10.world_control_pb2 import WorldControl
 from gz.msgs10.boolean_pb2 import Boolean
+from gz.msgs10.clock_pb2 import Clock
+from gz.msgs10.world_stats_pb2 import WorldStatistics
 
 from aerointercept.gazebo.frames import body_frd_to_ned, enu_to_ned, interpolate_pose, model_origin_to_body_center
 from aerointercept.gazebo.world_control import request_pause_state
 
 
 class SimulatorTruth:
-    def __init__(self, condition, world="aerointercept_park"):
+    def __init__(self, condition, world="aerointercept_park", *, triggered_camera=False):
         self.condition = condition
         self.node = Node()
+        self.camera_trigger = self.node.advertise("/aerointercept/camera/trigger", Boolean) if triggered_camera else None
         self.poses = {}
         self.histories = defaultdict(lambda: deque(maxlen=64))
         self.contact_seen = False
@@ -30,8 +33,29 @@ class SimulatorTruth:
         self.last_target_scenery_contact = None
         self._reported_contact_pairs = set()
         self.world = world
+        self.simulation_time_ns = None
+        self._stats = None
+        self._physics_step_ns = None
+        self._stats_sequence = 0
         self.node.subscribe(Pose_V, "/aerointercept/model_poses", self.on_poses)
         self.node.subscribe(Contacts, "/aerointercept/contacts", self.on_contacts)
+        if triggered_camera:
+            self.node.subscribe(Clock, f"/world/{world}/clock", self.on_clock)
+            self.node.subscribe(WorldStatistics, f"/world/{world}/stats", self.on_stats)
+
+    def on_clock(self, message):
+        with self.condition:
+            self.simulation_time_ns = message.sim.sec * 1_000_000_000 + message.sim.nsec
+            self.condition.notify_all()
+
+    def on_stats(self, message):
+        with self.condition:
+            self._stats = message
+            # WorldStatistics.step_size is the current dt (zero while paused).
+            if not message.paused:
+                self._physics_step_ns = message.step_size.sec * 1_000_000_000 + message.step_size.nsec
+            self._stats_sequence += 1
+            self.condition.notify_all()
 
     def on_poses(self, message):
         with self.condition:
@@ -112,3 +136,42 @@ class SimulatorTruth:
                 WorldControl(pause=value), WorldControl, Boolean, 2000)
             return response, bool(reply.data) if response else False
         request_pause_state(request, paused)
+
+    def trigger_camera(self):
+        self.camera_trigger.publish(Boolean(data=True))
+
+    def pause_for_stepping(self):
+        """Wait for an observed pause, not just acceptance of the request."""
+        with self.condition:
+            sequence = self._stats_sequence
+        self.set_paused(True)
+        with self.condition:
+            if not self.condition.wait_for(
+                lambda: self._stats_sequence > sequence and self._stats.paused,
+                timeout=3.0,
+            ):
+                raise TimeoutError("Gazebo did not confirm a paused world")
+            if self._physics_step_ns != 4_000_000:
+                raise ValueError(f"repeatable evaluation requires a 4 ms physics step, got {self._physics_step_ns}")
+            return self.simulation_time_ns
+
+    def advance(self, ticks):
+        """Advance a paused world exactly once; step requests are not retryable."""
+        with self.condition:
+            target_ns = self.simulation_time_ns + ticks * 4_000_000
+        acknowledged, reply = self.node.request(
+            f"/world/{self.world}/control", WorldControl(pause=True, multi_step=ticks),
+            WorldControl, Boolean, 2000,
+        )
+        if not acknowledged or not reply.data:
+            raise RuntimeError("Gazebo step acknowledgement failed; refusing to repeat a non-idempotent step")
+        with self.condition:
+            if not self.condition.wait_for(
+                lambda: self.simulation_time_ns >= target_ns and self.ready
+                and all(pose["timestamp_ns"] >= target_ns for pose in self.poses.values()),
+                timeout=3.0,
+            ):
+                raise TimeoutError(f"Gazebo did not reach synchronized step timestamp {target_ns}")
+            if self.simulation_time_ns != target_ns:
+                raise RuntimeError("Gazebo advanced beyond the requested paused step")
+        return target_ns

@@ -1,5 +1,5 @@
 {
- "checkpoint_sha256": "b543b74f3404e894",
+ "checkpoint_sha256": "b381499c7fa76a56",
  "phase": 3,
  "checkpoint_schema": 6,
  "backend": "gazebo_harmonic_px4_sitl",
@@ -95,10 +95,12 @@
   "spatial_coef": 0.05,
   "action_axis_weights": [
    1.0,
-   1.0,
-   16.0,
+   4.0,
+   12.0,
    4.0
   ],
+  "near_action_weight": 4.0,
+  "near_action_radius_m": 2.5,
   "action_coef": 20.0,
   "visible_action_only": true
  },

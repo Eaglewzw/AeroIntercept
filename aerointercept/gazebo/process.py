@@ -15,7 +15,7 @@ LAUNCHER = Path(__file__).resolve().parent / "scripts" / "launch_gazebo.sh"
 
 class GazeboStack:
     def __init__(self, *, headless: bool, mode: str, seed: int, socket_path: str,
-                 initial_distance: float = 10.0):
+                 initial_distance: float = 10.0, repeatable: bool = False):
         if not math.isfinite(initial_distance) or initial_distance <= 0:
             raise ValueError("initial_distance must be finite and positive")
         command = [
@@ -25,6 +25,8 @@ class GazeboStack:
         ]
         if headless:
             command.append("--headless")
+        if repeatable:
+            command.append("--repeatable")
         self.command = command
         self.socket_path = Path(socket_path)
         self._start()
@@ -76,8 +78,12 @@ class GazeboStack:
 
 
 def maybe_launch(args, socket_path: str) -> GazeboStack | None:
+    if not args.launch:
+        return None
+    initial_distance = getattr(args, "initial_distance", None)
     return GazeboStack(
         headless=bool(args.headless), mode=args.mode, seed=args.seed,
         socket_path=socket_path,
-        initial_distance=getattr(args, "initial_distance", None) or 10.0,
-    ) if args.launch else None
+        initial_distance=10.0 if initial_distance is None else initial_distance,
+        repeatable=getattr(args, "repeatable", False),
+    )

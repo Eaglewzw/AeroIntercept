@@ -219,7 +219,7 @@ class FullFrameRenderer:
             return None
         image = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
         if image is None:
-            return None
+            raise ValueError(f"cannot decode configured sprite: {path}")
         if image.ndim == 2:
             image = cv2.cvtColor(image, cv2.COLOR_GRAY2BGRA)
         elif image.shape[2] == 3:

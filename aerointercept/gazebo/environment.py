@@ -57,6 +57,7 @@ class GazeboInterceptEnv:
         self.task_cfg = cfg.gazebo.task
         self.reward_cfg = cfg.gazebo.rewards
         self.label_cfg = cfg.end_to_end.labels
+        self._repeatable = bool(cfg.gazebo.get("evaluation", {}).get("repeatable", False))
         self.client = client_factory(socket_path, timeout=float(cfg.gazebo.bridge.timeout_s))
         status = {}
         if connect:
@@ -126,6 +127,8 @@ class GazeboInterceptEnv:
         return image, training, metrics
 
     def reset(self) -> tuple[np.ndarray, dict, dict]:
+        if self._repeatable:
+            self.client.end_stepping()
         home = np.asarray(self.task_cfg.reset_position_ned, dtype=np.float64)
         look_at_target = bool(getattr(self.task_cfg, "look_at_target", True))
         mount_yaw_offset = float(self.cfg.gazebo.camera.mount_yaw_offset_rad)
@@ -136,24 +139,11 @@ class GazeboInterceptEnv:
                                        float(self.task_cfg.reset_target_distance_m))
             from dataclasses import asdict
             reset_kwargs["scenario"] = asdict(scenario)
-        self.client.reset(home, float(self.task_cfg.reset_yaw), **reset_kwargs)
-        deadline = time.monotonic() + float(self.task_cfg.reset_timeout_s)
-        sequence = -1
-        snapshot = None
-        first_snapshot = None
-        last_position = None
-        last_velocity = None
-        last_target_distance = None
-        while time.monotonic() < deadline:
-            snapshot = self.client.snapshot(sequence, timeout=2.0)
-            sequence = int(snapshot["sequence"])
+        def reset_ready(snapshot):
             position = np.asarray(snapshot["interceptor_position"], dtype=np.float64)
             velocity = np.asarray(snapshot["interceptor_velocity"], dtype=np.float64)
-            last_position = position
-            last_velocity = velocity
             target_position = np.asarray(snapshot["target_position"], dtype=np.float64)
             target_distance = float(np.linalg.norm(target_position - position))
-            last_target_distance = target_distance
             target_status = snapshot.get("target_vehicle_status")
             _, desired_yaw, yaw_error = camera_target_yaw_geometry(
                 position, target_position, float(snapshot["interceptor_yaw"]),
@@ -168,26 +158,55 @@ class GazeboInterceptEnv:
                     or (target_status.get("armed") and target_status.get("offboard"))
                 )
             )
-            if (
+            return (
                 np.linalg.norm(position - home) <= float(self.task_cfg.reset_tolerance_m)
                 and np.linalg.norm(velocity) <= float(self.task_cfg.reset_speed_tolerance)
                 and abs(
                     target_distance - float(self.task_cfg.reset_target_distance_m)
                 ) <= float(self.task_cfg.reset_target_distance_tolerance_m)
                 and target_ready
+                and (not self._repeatable or np.linalg.norm(
+                    target_position - np.asarray(reset_kwargs["scenario"]["start_ned"])
+                ) <= float(self.task_cfg.reset_tolerance_m))
                 and (
                     not look_at_target
                     or abs(yaw_error) <= float(self.task_cfg.reset_yaw_tolerance_rad)
                 )
-            ):
+            )
+
+        self.client.reset(home, float(self.task_cfg.reset_yaw), **reset_kwargs)
+        deadline = time.monotonic() + float(self.task_cfg.reset_timeout_s)
+        sequence = -1
+        snapshot = None
+        first_snapshot = None
+        stable_since_ns = None
+        stable_duration_ns = 1_000_000_000 if self._repeatable else 0
+        last_position = None
+        last_velocity = None
+        last_target_distance = None
+        while time.monotonic() < deadline:
+            snapshot = self.client.snapshot(sequence, timeout=2.0)
+            sequence = int(snapshot["sequence"])
+            position = np.asarray(snapshot["interceptor_position"], dtype=np.float64)
+            velocity = np.asarray(snapshot["interceptor_velocity"], dtype=np.float64)
+            last_position = position
+            last_velocity = velocity
+            target_position = np.asarray(snapshot["target_position"], dtype=np.float64)
+            target_distance = float(np.linalg.norm(target_position - position))
+            last_target_distance = target_distance
+            if reset_ready(snapshot):
                 # Both real images entering the Actor must satisfy reset
                 # constraints. A valid first image alone does not establish
                 # the actual start distance of the second image.
-                if first_snapshot is not None:
+                if stable_since_ns is None:
+                    stable_since_ns = snapshot["image_timestamp_ns"]
+                if (first_snapshot is not None
+                        and snapshot["image_timestamp_ns"] - stable_since_ns >= stable_duration_ns):
                     break
                 first_snapshot = snapshot
             else:
                 first_snapshot = None
+                stable_since_ns = None
         else:
             raise TimeoutError(
                 "PX4 did not physically return to the reset setpoint; "
@@ -199,6 +218,14 @@ class GazeboInterceptEnv:
                 f"target_status={None if snapshot is None else snapshot.get('target_vehicle_status')}"
             )
         assert snapshot is not None and first_snapshot is not None
+        if self._repeatable:
+            first_snapshot, snapshot = self.client.begin_stepping()
+            if not reset_ready(first_snapshot) or not reset_ready(snapshot):
+                raise BridgeProtocolError("paused reset observations drifted outside the configured reset limits")
+        _, desired_yaw, yaw_error = camera_target_yaw_geometry(
+            snapshot["interceptor_position"], snapshot["target_position"],
+            float(snapshot["interceptor_yaw"]), mount_yaw_offset,
+        )
         first, _, _ = self._observation_and_training(first_snapshot)
         second_snapshot = snapshot
         second, training, metrics = self._observation_and_training(second_snapshot)
@@ -233,6 +260,14 @@ class GazeboInterceptEnv:
             "requested_target_distance_m": float(
                 self.task_cfg.reset_target_distance_m
             ),
+            "interceptor_position": second_snapshot["interceptor_position"],
+            "interceptor_velocity": second_snapshot["interceptor_velocity"],
+            "target_position": second_snapshot["target_position"],
+            "target_velocity": second_snapshot["target_velocity"],
+            "image_timestamp_ns": second_snapshot["image_timestamp_ns"],
+            "previous_image_timestamp_ns": first_snapshot["image_timestamp_ns"],
+            "repeatable": self._repeatable,
+            "stable_duration_seconds": stable_duration_ns * 1e-9,
         }
 
     def step(self, action: np.ndarray) -> tuple[np.ndarray, float, bool, bool, dict, dict]:
@@ -242,15 +277,19 @@ class GazeboInterceptEnv:
         if action.shape != self.action_shape or not np.isfinite(action).all():
             raise ValueError("Actor action must be a finite [forward,right,down,yaw_rate] vector")
         action = np.clip(action, -1.0, 1.0)
-        decoded = self.client.action(action)
         previous_snapshot = self._last_snapshot
-        snapshot_kwargs = {}
-        if "after_image_ns" in decoded:
-            snapshot_kwargs["after_image_ns"] = decoded["after_image_ns"]
-        snapshot = self.client.snapshot(
-            max(int(previous_snapshot["sequence"]), int(decoded.get("after_sequence", -1))),
-            timeout=3.0, **snapshot_kwargs,
-        )
+        if self._repeatable:
+            result = self.client.advance(action)
+            decoded, snapshot = result["command"], result["snapshot"]
+        else:
+            decoded = self.client.action(action)
+            snapshot_kwargs = {}
+            if "after_image_ns" in decoded:
+                snapshot_kwargs["after_image_ns"] = decoded["after_image_ns"]
+            snapshot = self.client.snapshot(
+                max(int(previous_snapshot["sequence"]), int(decoded.get("after_sequence", -1))),
+                timeout=3.0, **snapshot_kwargs,
+            )
         image, training, metrics = self._observation_and_training(snapshot)
         previous_state = self._physical_state(previous_snapshot)
         state = self._physical_state(snapshot)

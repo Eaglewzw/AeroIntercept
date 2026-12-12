@@ -43,7 +43,12 @@ gazebo:
     # Full-speed pursuit of the velocity- and acceleration-led target
     # position: no docking offset and no relative-speed cap, so the labels
     # teach charging through the target at the airframe's velocity_max.
-    lead_seconds: 0.3
+    # With adaptive_lead enabled, lead_seconds acts as the upper bound on
+    # collision-triangle time-to-go so far-field pursuit leads maneuvering
+    # targets while close-range (< 1 m) pursuit converges to zero lead.
+    adaptive_lead: true
+    lead_seconds: 1.0
+    accel_lead_max_seconds: 0.4
     yaw_gain: 2.0
     action_smoothing: 0.05
   task:
@@ -130,7 +135,8 @@ end_to_end:
     backbone_learning_rate: 1.0e-05
     backbone_freeze_epochs: 3
     keep_backbone_batch_norm_eval: true
-    keep_all_batch_norm_eval: false
+    keep_all_batch_norm_eval: true
+    horizontal_flip_prob: 0.5
     val_fraction: 0.1
     num_workers: 0
     cache_episodes: 48
@@ -145,6 +151,6 @@ end_to_end:
     entropy_coef: 0.0
   auxiliary:
     spatial_coef: 0.05
-    action_axis_weights: [1.0, 1.0, 16.0, 4.0]
-    near_action_weight: 1.0
-    near_action_radius_m: 2.0
+    action_axis_weights: [1.0, 4.0, 12.0, 4.0]
+    near_action_weight: 4.0
+    near_action_radius_m: 2.5

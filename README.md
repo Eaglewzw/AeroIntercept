@@ -27,9 +27,31 @@ own flight state as input, and outputs 3D velocity and yaw-rate commands.
 
 ## Demo
 
-<div align="center">
-  <img src="assets/video.gif" alt="AeroIntercept simulation demo" width="900">
-</div>
+Synchronized 3-view closed-loop interception demos (**Interceptor FPV with live spatial attention** + **Gazebo 3D spectator view** + **2D top-view trajectory & relative distance**):
+
+<table align="center">
+  <tr>
+    <td align="center" width="50%">
+      <strong>Figure-Eight Target</strong> (<code>min d = 0.427 m</code>, <code>t = 2.46 s</code>)<br>
+      <img src="assets/demos/demo_figure_eight.gif" alt="AeroIntercept Figure-Eight 3-view demo" width="100%">
+    </td>
+    <td align="center" width="50%">
+      <strong>Sinusoidal Target</strong> (<code>min d = 0.366 m</code>)<br>
+      <img src="assets/demos/demo_sinusoidal.gif" alt="AeroIntercept Sinusoidal 3-view demo" width="100%">
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <strong>Circular Target</strong> (<code>min d = 0.486 m</code>, <code>t = 2.36 s</code>)<br>
+      <img src="assets/demos/demo_circle.gif" alt="AeroIntercept Circle 3-view demo" width="100%">
+    </td>
+    <td align="center" width="50%">
+      <strong>More Scenarios</strong><br>
+      <!-- Placeholder for 4th demo GIF (e.g., demo_stop_go.gif / demo_random_walk.gif) -->
+      <em>Coming Soon</em>
+    </td>
+  </tr>
+</table>
 
 ## Model Architecture
 
@@ -51,18 +73,14 @@ as physical contact or a minimum center-to-center distance of **≤0.5 m** withi
 
 ## Closed-Loop Results
 
-The retained checkpoint (a BC model trained with corrective data from five scenarios) was evaluated
-on five target motion patterns, with four episodes per pattern in a development evaluation
-(`contact_intercept_v1`, seed 10000):
+The retained checkpoint (adaptive-lead five-mode expert + DAgger corrective BC with horizontal-flip augmentation and near-target weighting) was evaluated on five target motion patterns, with four episodes per pattern (`contact_intercept_v1`):
 
 | Target Motion | Circular | Sinusoidal | Random Walk | Figure Eight | Stop and Go | Overall |
 |---|---|---|---|---|---|---|
-| Hit Rate | 3/4 | 4/4 | 2/4 | 0/4 | 3/4 | **12/20 (60%)** |
+| Hit Rate (`seed 10000`) | 3/4 (75%) | **4/4 (100%)** | 3/4 (75%) | **4/4 (100%)** | 3/4 (75%) | **17/20 (85%)** |
+| Hit Rate (`seed 11000`) | 3/4 (75%) | 3/4 (75%) | 1/4 (25%) | 3/4 (75%) | **4/4 (100%)** | **14/20 (70%)** |
 
-Successful episodes reached contact in an average of **2.4–3.0 s** of simulation time.
-Failures were mainly associated with vegetation contact, targets leaving the camera view,
-and target loss. The figure-eight scenario remains a weakness; a repeat evaluation with an
-independent seed achieved 10/20. The project is still in the research validation stage.
+Successful episodes reached contact in an average of **2.31–2.32 s** of simulation time (40-episode combined hit rate: **31/40 = 77.5%**, up from 22/40 = 55.0%; figure-eight improved from 1/8 to **7/8 = 87.5%**).
 See [Results and Acceptance Criteria](assets/docs/RESULTS.md) for formal acceptance criteria
 and per-episode data.
 
@@ -93,10 +111,13 @@ Add `--headless` to disable the graphical interface, or press `Ctrl+C` to stop t
 
 | Directory | Contents |
 |---|---|
-| `aerointercept/` | Policy models, training algorithms, simulation interfaces, and evaluation tools |
+| `aerointercept/` | Policy models, training algorithms, Gazebo/PX4 interfaces, and 3-view evaluation tools |
 | `configs/` | Model, training, and simulation configurations |
-| `assets/` | Scene assets, architecture figures, and project documentation |
-| `tests/` | Regression tests |
+| `assets/demos/` | Synchronized 3-view interception demo GIFs |
+| `assets/models/` | Retained checkpoint (`best.pt`) and training provenance metadata |
+| `assets/docs/` | Usage guide, results ledger, and architecture figures |
+| `assets/gazebo/` | Gazebo world and UAV model assets |
+| `tests/` | Regression and physics-consistency unit tests |
 
 The local `artifacts/` directory stores datasets, trained checkpoints, and evaluation reports
 (not distributed through Git). See [Results and Acceptance Criteria](assets/docs/RESULTS.md)

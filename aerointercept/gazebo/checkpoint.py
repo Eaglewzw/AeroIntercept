@@ -12,12 +12,12 @@ from aerointercept.gazebo.task_logic import task_contract
 
 
 def _command_version(command: list[str]) -> str:
-    try:
-        return subprocess.run(
-            command, check=True, capture_output=True, text=True, timeout=5.0
-        ).stdout.strip().splitlines()[0]
-    except Exception:
-        return "unknown"
+    output = subprocess.run(
+        command, check=True, capture_output=True, text=True, timeout=5.0
+    ).stdout.strip()
+    if not output:
+        raise ValueError(f"version command returned no version: {command!r}")
+    return output.splitlines()[0]
 
 
 def architecture_config(model_config: dict) -> dict:
@@ -25,12 +25,10 @@ def architecture_config(model_config: dict) -> dict:
 
 
 def load_model_weights(model, checkpoint: dict, model_config: dict) -> None:
-    stored = checkpoint.get("model_config")
-    if stored is not None and architecture_config(stored) != architecture_config(model_config):
+    stored = checkpoint["model_config"]
+    if architecture_config(stored) != architecture_config(model_config):
         raise ValueError("checkpoint visual architecture differs from current configuration")
-    result = model.load_state_dict(checkpoint["model"], strict=True)
-    if result.missing_keys or result.unexpected_keys:
-        raise RuntimeError(f"strict model restore failed: {result}")
+    model.load_state_dict(checkpoint["model"], strict=True)
 
 
 def validate_task_checkpoint(checkpoint: dict, cfg) -> None:

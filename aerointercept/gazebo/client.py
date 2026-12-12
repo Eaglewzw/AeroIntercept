@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from contextlib import ExitStack
+import math
 import socket
 import time
 from pathlib import Path
@@ -19,31 +21,40 @@ class GazeboBridgeClient:
         self._socket: socket.socket | None = None
 
     def connect(self, wait_seconds: float = 30.0) -> dict:
-        deadline = time.monotonic() + float(wait_seconds)
+        wait_seconds = float(wait_seconds)
+        if not math.isfinite(wait_seconds) or wait_seconds <= 0:
+            raise ValueError("wait_seconds must be finite and positive")
+        self.close()
+        deadline = time.monotonic() + wait_seconds
         last_error: OSError | None = None
-        while time.monotonic() < deadline:
-            connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            connection.settimeout(self.timeout)
-            try:
-                connection.connect(self.socket_path)
-                self._socket = connection
-                status = self.ping()
-                while not status.get("ready", False) and time.monotonic() < deadline:
-                    time.sleep(0.2)
-                    status = self.ping()
-                if status.get("ready", False):
-                    return status
-                self.close()
-                raise TimeoutError(
-                    "Gazebo bridge socket exists but camera and PX4 odometry did not become ready"
-                )
-            except OSError as exc:
-                last_error = exc
-                connection.close()
-                time.sleep(0.1)
+        while (remaining := deadline - time.monotonic()) > 0:
+            with ExitStack() as cleanup:
+                self._socket = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                cleanup.callback(self.close)
+                self._socket.settimeout(min(self.timeout, remaining))
+                try:
+                    self._socket.connect(self.socket_path)
+                except (FileNotFoundError, ConnectionRefusedError) as exc:
+                    # The launcher may not have created/listened on its socket yet.
+                    last_error = exc
+                else:
+                    while True:
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0:
+                            raise TimeoutError(
+                                "Gazebo bridge connected but camera and PX4 odometry did not become ready"
+                            )
+                        self._socket.settimeout(min(self.timeout, remaining))
+                        status = self.ping()
+                        if status["ready"]:
+                            self._socket.settimeout(self.timeout)
+                            cleanup.pop_all()
+                            return status
+                        time.sleep(min(0.2, max(0., deadline - time.monotonic())))
+            time.sleep(min(0.1, max(0., deadline - time.monotonic())))
         raise ConnectionError(
-            f"Gazebo bridge did not appear at {self.socket_path}: {last_error}"
-        )
+            f"Gazebo bridge did not appear at {self.socket_path}"
+        ) from last_error
 
     @property
     def connected(self) -> bool:
@@ -79,6 +90,15 @@ class GazeboBridgeClient:
     def set_paused(self, paused: bool) -> None:
         self._call("pause", paused=bool(paused))
 
+    def begin_stepping(self) -> list[dict]:
+        return self._call("begin_stepping")["snapshots"]
+
+    def end_stepping(self) -> None:
+        self._call("end_stepping")
+
+    def advance(self, action: np.ndarray) -> dict:
+        return self._call("advance", action=action.tolist())
+
     def reset(
         self,
         position_ned: Iterable[float],
@@ -97,12 +117,9 @@ class GazeboBridgeClient:
 
     def close(self) -> None:
         if self._socket is not None:
-            try:
-                self._socket.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass
-            self._socket.close()
+            connection = self._socket
             self._socket = None
+            connection.close()
 
     def __enter__(self):
         self.connect()

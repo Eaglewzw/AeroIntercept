@@ -47,6 +47,9 @@ class EndToEndRuntime:
         self.width = int(input_meta["image_width"])
         self.height = int(input_meta["image_height"])
         self.history_frames = int(input_meta["history_frames"])
+        self.preprocessing = input_meta.get("preprocessing", "identity")
+        if self.preprocessing not in ("identity", "full_frame_letterbox_v1"):
+            raise ValueError(f"unsupported image preprocessing: {self.preprocessing!r}")
         protocol = self.metadata["action_protocol"]
         self.velocity_max = float(protocol["velocity_max"])
         self.yaw_rate_max = float(protocol["yaw_rate_max"])
@@ -133,12 +136,13 @@ class EndToEndRuntime:
         frame = np.asarray(image)
         if frame.ndim != 3 or frame.shape[2] != 3:
             raise ValueError("image must have HWC shape with three channels")
+        if frame.dtype != np.uint8:
+            raise ValueError("image must use uint8 pixels")
         if color_order.upper() == "BGR":
             frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         elif color_order.upper() != "RGB":
             raise ValueError("color_order must be 'RGB' or 'BGR'")
-        frame = np.clip(frame, 0, 255).astype(np.uint8, copy=False)
-        if self.metadata["input"].get("preprocessing") == "full_frame_letterbox_v1":
+        if self.preprocessing == "full_frame_letterbox_v1":
             from ..gazebo.camera import letterbox_rgb
             frame, _ = letterbox_rgb(frame)
         else:

@@ -14,7 +14,6 @@ import os
 import socket
 import threading
 import time
-import traceback
 from pathlib import Path
 from collections import deque
 
@@ -58,7 +57,9 @@ class GazeboRosBridge(Node):
         super().__init__("aerointercept_gazebo_bridge")
         self.args = args
         self._condition = threading.Condition()
-        self._truth = SimulatorTruth(self._condition)
+        self._control_lock = threading.Lock()
+        self._manual_control = False
+        self._truth = SimulatorTruth(self._condition, triggered_camera=args.repeatable)
         initial_mode = TRAIN_MODES[0] if args.mode == "mixed" else args.mode
         self._scenario = Scenario.sample(initial_mode, args.seed, args.reset_position_ned)
         self._scenario_started_ns = None
@@ -70,6 +71,7 @@ class GazeboRosBridge(Node):
         self._image_bytes = None
         self._image_metadata = None
         self._image_timestamp_ns = None
+        self._image_history = deque(maxlen=16 if args.repeatable else 1)
         self._sequence = 0
         self._interceptor = None
         self._own_state_history = deque(maxlen=256)
@@ -155,7 +157,7 @@ class GazeboRosBridge(Node):
                 message.step, message.encoding,
             )
             output, transform = letterbox_rgb(rgb)
-        except Exception as exc:
+        except ValueError as exc:
             self.get_logger().error(f"camera conversion rejected a frame: {exc}")
             return
         with self._condition:
@@ -174,6 +176,8 @@ class GazeboRosBridge(Node):
                 "output_dtype": "uint8",
             }
             self._sequence += 1
+            self._image_history.append((self._image_timestamp_ns, self._sequence,
+                                        self._image_bytes, self._image_metadata))
             self._condition.notify_all()
 
     @staticmethod
@@ -268,6 +272,13 @@ class GazeboRosBridge(Node):
         self._target_command_publisher.publish(message)
 
     def _control_timer(self) -> None:
+        with self._control_lock:
+            if not self._manual_control:
+                self._publish_control()
+                if self.args.repeatable:
+                    self._truth.trigger_camera()
+
+    def _publish_control(self) -> None:
         with self._condition:
             mode = self._mode
             position = self._position.copy()
@@ -424,13 +435,20 @@ class GazeboRosBridge(Node):
         return (self._image_bytes is not None and self._interceptor is not None
                 and self._target is not None and self._truth.ready)
 
-    def _snapshot(self, after_sequence: int, timeout: float, after_image_ns: int = -1) -> dict:
+    def _snapshot(self, after_sequence: int, timeout: float, after_image_ns: int = -1,
+                  *, exact_image_ns: int | None = None) -> dict:
         deadline = time.monotonic() + timeout
         with self._condition:
-            while (not self._ready() or self._sequence <= after_sequence
-                   or self._image_timestamp_ns <= after_image_ns
-                   or past_self_state(self._own_state_history, self._image_timestamp_ns) is None
-                   or not self._truth.ready_at(self._image_timestamp_ns)) and not self._stop.is_set():
+            while True:
+                frame = (self._image_history[-1] if self._image_history else None) if exact_image_ns is None else next(
+                    (item for item in self._image_history if item[0] == exact_image_ns), None)
+                if (self._ready() and frame is not None and frame[1] > after_sequence
+                        and frame[0] > after_image_ns
+                        and past_self_state(self._own_state_history, frame[0]) is not None
+                        and self._truth.ready_at(frame[0])):
+                    break
+                if self._stop.is_set():
+                    raise RuntimeError("bridge stopped while waiting for a snapshot")
                 remaining = deadline - time.monotonic()
                 if remaining <= 0.0:
                     missing = []
@@ -447,11 +465,12 @@ class GazeboRosBridge(Node):
                     raise TimeoutError(
                         f"no newer synchronized snapshot; missing={missing} sequence={self._sequence} "
                         f"image_ns={self._image_timestamp_ns} own_ns={self._own_state_history[-1][0] if self._own_state_history else None} "
-                        f"own_error={self._own_state_error}"
+                        f"own_error={self._own_state_error} exact_image_ns={exact_image_ns}"
                     )
                 self._condition.wait(min(remaining, 0.25))
-            aligned_truth = self._truth.at_timestamp(self._image_timestamp_ns)
-            own_timestamp, own_values = past_self_state(self._own_state_history, self._image_timestamp_ns)
+            image_ns, sequence, image_bytes, metadata = frame
+            aligned_truth = self._truth.at_timestamp(image_ns)
+            own_timestamp, own_values = past_self_state(self._own_state_history, image_ns)
             interceptor = aligned_truth["x500_depth_1"]
             target = aligned_truth["x500_2"]
             target_bearing, desired_yaw, yaw_error = camera_target_yaw_geometry(
@@ -459,16 +478,16 @@ class GazeboRosBridge(Node):
                 self.args.camera_mount_yaw_offset,
             )
             return {
-                "sequence": self._sequence,
-                "image": self._image_bytes,
-                "image_timestamp_ns": self._image_timestamp_ns,
+                "sequence": sequence,
+                "image": image_bytes,
+                "image_timestamp_ns": image_ns,
                 "image_shape": (640, 640, 3),
                 "image_dtype": "uint8",
-                "camera_metadata": dict(self._image_metadata),
+                "camera_metadata": dict(metadata),
                 "self_state": own_values.tolist(),
                 "self_state_source": SELF_STATE_SOURCE,
                 "self_state_timestamp_ns": own_timestamp,
-                "self_state_age_seconds": (self._image_timestamp_ns-own_timestamp)*1e-9,
+                "self_state_age_seconds": (image_ns-own_timestamp)*1e-9,
                 "self_state_clock": "px4_dds_timesync_to_simulation_v1",
                 "interceptor_position": interceptor["position"].tolist(),
                 "interceptor_velocity": interceptor["velocity"].tolist(),
@@ -483,7 +502,7 @@ class GazeboRosBridge(Node):
                 "interceptor_timestamp": interceptor["timestamp_ns"] // 1000,
                 "target_timestamp": target["timestamp_ns"] // 1000,
                 "physical_state_source": PHYSICAL_STATE_SOURCE,
-                "pose_image_skew_seconds": (interceptor["timestamp_ns"]-self._image_timestamp_ns)*1e-9,
+                "pose_image_skew_seconds": (interceptor["timestamp_ns"]-image_ns)*1e-9,
                 "camera_relative_frd": camera_relative_frd(
                     interceptor["position"], target["position"],
                     interceptor["quaternion_enu_wxyz"],
@@ -503,6 +522,47 @@ class GazeboRosBridge(Node):
         if not isinstance(message, dict) or message.get("protocol") != PROTOCOL_VERSION:
             raise ValueError("incompatible Gazebo bridge request")
         command = message.get("command")
+        if command in ("begin_stepping", "end_stepping", "advance"):
+            if not self.args.repeatable:
+                raise ValueError("fixed stepping requires a --repeatable bridge")
+            if command == "end_stepping":
+                with self._control_lock:
+                    self._manual_control = False
+                    self._truth.set_paused(False)
+                return {}
+            if command == "begin_stepping":
+                with self._control_lock:
+                    self._manual_control = True
+                    stamp = self._truth.pause_for_stepping()
+                    # Align starts to the physics grid, then capture the initial
+                    # two measured images 32 ms apart without a rendering race.
+                    ticks = (-stamp // 4_000_000) % 25
+                    if ticks:
+                        self._publish_control()
+                        stamp = self._truth.advance(ticks)
+                self._truth.trigger_camera()
+                first = self._snapshot(-1, 3.0, exact_image_ns=stamp)
+                with self._control_lock:
+                    self._publish_control()
+                    stamp = self._truth.advance(8)
+                self._truth.trigger_camera()
+                second = self._snapshot(-1, 3.0, exact_image_ns=stamp)
+                return {"snapshots": [first, second]}
+            if not self._manual_control:
+                raise RuntimeError("begin_stepping must precede advance")
+            decoded = self._handle({"protocol": PROTOCOL_VERSION, "command": "action",
+                                    "action": message["action"]})["command"]
+            start_ns = self._truth.simulation_time_ns
+            with self._control_lock:
+                # Two 20 Hz publications on the 4 ms grid: 52 ms, then 48 ms.
+                for ticks in (13, 12):
+                    self._publish_control()
+                    stamp = self._truth.advance(ticks)
+            decoded["applied_at_simulation_ns"] = start_ns
+            decoded["completed_at_simulation_ns"] = stamp
+            self._truth.trigger_camera()
+            return {"command": decoded,
+                    "snapshot": self._snapshot(-1, 3.0, exact_image_ns=stamp)}
         if command == "ping":
             with self._condition:
                 return {
@@ -685,6 +745,7 @@ def parse_args():
     parser.add_argument("--warmup-setpoints", type=int, default=20)
     parser.add_argument("--mode", choices=(*MODES, "mixed"), default="mixed")
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--repeatable", action="store_true")
     return parser.parse_args()
 
 
@@ -698,9 +759,6 @@ def main():
         pass
     except ExternalShutdownException:
         pass
-    except BaseException:
-        traceback.print_exc()
-        raise
     finally:
         node.destroy_node()
         if rclpy.ok():

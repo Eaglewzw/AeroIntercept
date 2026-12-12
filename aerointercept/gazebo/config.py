@@ -6,9 +6,7 @@ from copy import deepcopy
 import math
 from pathlib import Path
 
-import yaml
-
-from aerointercept.config import DEFAULT_CONFIG, DotDict
+from aerointercept.config import DEFAULT_CONFIG, DotDict, load_config
 from aerointercept.gazebo.task_logic import TASK_VERSION
 
 
@@ -29,11 +27,9 @@ def _merge(base: dict, overlay: dict) -> dict:
 
 def load_gazebo_config(path: str | Path | None = None) -> DotDict:
     """Deep-merge the Gazebo contract over the unchanged legacy defaults."""
-    with Path(DEFAULT_CONFIG).open("r", encoding="utf-8") as stream:
-        base = yaml.safe_load(stream)
+    base = load_config(DEFAULT_CONFIG)
     overlay_path = Path(path) if path is not None else DEFAULT_GAZEBO_CONFIG
-    with overlay_path.open("r", encoding="utf-8") as stream:
-        overlay = yaml.safe_load(stream)
+    overlay = load_config(overlay_path)
     result = DotDict(_merge(base, overlay))
     render = result.end_to_end.render
     if (int(render.image_width), int(render.image_height)) != (640, 640):

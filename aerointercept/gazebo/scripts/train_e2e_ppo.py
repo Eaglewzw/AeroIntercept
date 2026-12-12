@@ -56,13 +56,13 @@ def _gpu_usage_mb() -> float:
 
 
 def _restore_rng(checkpoint: dict) -> None:
-    state = checkpoint.get("rng_state", {})
-    if "torch" in state:
-        torch.set_rng_state(state["torch"].cpu())
-    if state.get("cuda"):
-        torch.cuda.set_rng_state_all([value.cpu() for value in state["cuda"]])
-    if "numpy" in state:
-        np.random.set_state(state["numpy"])
+    state = checkpoint["rng_state"]
+    torch_state = state["torch"].cpu()
+    cuda_states = [value.cpu() for value in state["cuda"]]
+    numpy_state = state["numpy"]
+    torch.set_rng_state(torch_state)
+    torch.cuda.set_rng_state_all(cuda_states)
+    np.random.set_state(numpy_state)
 
 
 def main():
@@ -146,8 +146,8 @@ def main():
                 if "optimizer" not in checkpoint:
                     raise ValueError("--resume checkpoint has no optimizer state")
                 optimizer.load_state_dict(checkpoint["optimizer"])
-                global_step = int(checkpoint.get("global_step", 0))
-                best_hit_rate = float(checkpoint.get("best_hit_rate", -1.0))
+                global_step = int(checkpoint["global_step"])
+                best_hit_rate = float(checkpoint["best_hit_rate"])
                 _restore_rng(checkpoint)
                 lineage = dict(checkpoint.get("lineage", lineage))
             elif args.bc_init:
@@ -155,7 +155,7 @@ def main():
                     raise ValueError("--bc-init must point to a behavior-cloning checkpoint")
                 lineage["behavior_cloning_checkpoint"] = str(source.resolve())
                 lineage["behavior_cloning_validation_loss"] = float(
-                    checkpoint.get("validation_loss", float("nan"))
+                    checkpoint["validation_loss"]
                 )
             print(
                 f"[AeroIntercept] loaded {source} resume={args.resume} global_step={global_step}",

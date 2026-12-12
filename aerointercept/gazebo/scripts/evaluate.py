@@ -12,6 +12,7 @@ from pathlib import Path
 import time
 
 import torch
+import numpy as np
 
 from aerointercept.config import DotDict
 from aerointercept.end_to_end.policy import EndToEndActorCritic
@@ -39,11 +40,17 @@ def main():
     parser.add_argument("--seed", type=int, default=10000)
     parser.add_argument("--suite", action="store_true", help="evaluate each training and held-out shape, episodes per mode")
     parser.add_argument("--trace", action="store_true", help="record step-level sensor, action and diagnostic state")
+    parser.add_argument("--repeatable", action="store_true",
+                        help="settled reset, warm GPU, fixed 100 ms paused steps and a fresh world per episode")
+    parser.add_argument("--record-inputs", action="store_true",
+                        help="save measured Actor inputs/actions for exact replay; requires --repeatable")
     parser.add_argument("--initial-distance", type=float, default=None,
                         help="test-only initial center distance in meters; preserves checkpoint task validation")
     parser.add_argument("--max-speed", type=float, default=None,
                         help="test-only Actor velocity command norm limit in m/s; does not change target motion")
     args = parser.parse_args()
+    if args.record_inputs and not args.repeatable:
+        parser.error("--record-inputs requires --repeatable so recording cannot advance the world")
     if args.episodes < 1:
         raise ValueError("--episodes must be positive")
     output = Path(args.output)
@@ -52,6 +59,16 @@ def main():
     cfg = load_gazebo_config(args.config)
     checkpoint_cfg = copy.deepcopy(cfg)
     test_overrides = {}
+    if args.repeatable:
+        cfg["gazebo"]["evaluation"] = {"repeatable": True}
+        reset_limits = {"reset_tolerance_m": .08, "reset_speed_tolerance": .08,
+                        "reset_target_distance_tolerance_m": .03, "reset_yaw_tolerance_rad": .03}
+        cfg["gazebo"]["task"].update(reset_limits)
+        test_overrides["repeatability"] = {"reset_limits": reset_limits,
+                                           "stable_seconds": 1., "step_seconds": .1}
+        torch.manual_seed(args.seed)
+        torch.backends.cudnn.benchmark = False
+        torch.backends.cudnn.deterministic = True
     for flag, value in (("initial_distance_m", args.initial_distance), ("max_speed_mps", args.max_speed)):
         if value is not None:
             if not math.isfinite(value) or value <= 0:
@@ -78,6 +95,16 @@ def main():
         construction_config["pretrained_weights"] = None
         model = EndToEndActorCritic(construction_config).to(device).eval()
         load_model_weights(model, checkpoint, dict(cfg.end_to_end.model))
+        # CUDA context / convolution setup must not run on the first live frame.
+        if args.repeatable:
+            warm_frames = torch.zeros((1, 2, 3, 640, 640), dtype=torch.uint8, device=device)
+            warm_state = torch.zeros((1, model.actor.self_state_dim), device=device) if model.actor.self_state_dim else None
+            with torch.no_grad():
+                for _ in range(3):
+                    model.actor.act(warm_frames, deterministic=True, self_state=warm_state)
+            if device.type == "cuda":
+                torch.cuda.synchronize(device)
+            model.actor.reset_memory()
         diagnostic_expert = (GazeboExpertController(cfg.gazebo.expert, cfg.gazebo.action, cfg.gazebo.camera)
                              if args.trace else None)
         records = []
@@ -133,6 +160,14 @@ def main():
                     )
                     action = policy_outputs[0][0].cpu().numpy()
                 inference_wall_seconds = time.perf_counter()-inference_started
+                if args.record_inputs:
+                    input_directory = output.parent / (output.stem + ".inputs")
+                    input_directory.mkdir(parents=True, exist_ok=True)
+                    arrays = {"frames": frames, "action": action,
+                              "image_timestamp_ns": np.asarray(input_image_timestamp_ns)}
+                    if own_state is not None:
+                        arrays["self_state"] = own_state
+                    np.savez_compressed(input_directory / f"episode_{episode:04d}_step_{step_index:04d}.npz", **arrays)
                 predicted_image_xy = None
                 if args.trace:
                     weights = policy_outputs[-1][0].detach().cpu()
@@ -201,7 +236,7 @@ def main():
                     # script owns the launch, replace the world before asking it
                     # to reset; otherwise a later episode would silently measure
                     # a broken simulator.
-                    if ((final["outcome"] == "simulator_error" or requires_world_replacement(final))
+                    if ((args.repeatable or final["outcome"] == "simulator_error" or requires_world_replacement(final))
                             and stack is not None and episode + 1 < len(schedule)):
                         old = environment
                         retired_camera_frames += old.camera_frames

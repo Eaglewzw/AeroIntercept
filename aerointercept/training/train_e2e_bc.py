@@ -350,10 +350,13 @@ def main():
     else:
         train_files, validation_files = split_episode_files(
             all_episode_files, bc_cfg.val_fraction, args.seed, strata=strata, coverage=coverage)
+    horizontal_flip_prob = float(bc_cfg.get("horizontal_flip_prob", 0.0))
     train_dataset = EpisodeSequenceDataset(
         train_files, sequence_length, cfg.end_to_end.model.history_frames,
         cache_size=int(bc_cfg.get("cache_episodes", 16)), self_state_dim=self_state_dim,
-        camera_supervision=camera_supervision)
+        camera_supervision=camera_supervision,
+        horizontal_flip_prob=horizontal_flip_prob,
+        flip_seed=args.seed)
     validation_dataset = EpisodeSequenceDataset(
         validation_files, sequence_length, cfg.end_to_end.model.history_frames,
         cache_size=int(bc_cfg.get("cache_episodes", 16)), self_state_dim=self_state_dim,
@@ -495,6 +498,7 @@ def main():
                     "backbone_freeze_epochs": freeze_epochs,
                     "backbone_learning_rate": backbone_learning_rate,
                     "keep_all_batch_norm_eval": bool(bc_cfg.get("keep_all_batch_norm_eval", False)),
+                    "horizontal_flip_prob": horizontal_flip_prob,
                 },
             }, temporary_checkpoint)
             temporary_checkpoint.replace(output)

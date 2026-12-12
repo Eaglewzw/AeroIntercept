@@ -133,7 +133,7 @@ def main():
                 if proc.returncode or not lines:
                     raise RuntimeError(f'exit={proc.returncode}; {proc.stderr[-2000:]}')
                 result = json.loads(lines[-1].split('=', 1)[1])
-            except Exception as exc:
+            except (subprocess.TimeoutExpired, RuntimeError, json.JSONDecodeError) as exc:
                 result = {'status': 'failed', 'batch_size': batch,
                           'encoder_chunk_size': chunk, 'error': repr(exc)}
             report['trials'].append(result)

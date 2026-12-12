@@ -31,10 +31,42 @@ class GazeboExpertController:
         self.camera_cfg = camera_cfg
         if not 0.0 < float(self.cfg.get("lead_seconds", 0.0)):
             raise ValueError("expert configuration requires a positive lead_seconds")
+        accel_lead_max = float(self.cfg.get("accel_lead_max_seconds", 0.4))
+        if not np.isfinite(accel_lead_max) or accel_lead_max < 0.0:
+            raise ValueError("expert accel_lead_max_seconds must be finite and nonnegative")
         self._previous_action = np.zeros(4, dtype=np.float32)
         self._previous_target_velocity = None
         self._previous_timestamp = None
         self._target_acceleration = np.zeros(3)
+
+    def _compute_lead_time(
+        self,
+        relative_position: np.ndarray,
+        target_velocity: np.ndarray,
+    ) -> float:
+        """Compute lead time for the intercept aim point.
+
+        When ``adaptive_lead`` is enabled, solve the collision-triangle time-to-go
+        ``||r + v_t * t|| = v_max * t`` clamped by ``lead_seconds`` so far-field
+        pursuit leads maneuvering targets while close-range (< 1 m) pursuit
+        converges smoothly to zero lead without overshooting.
+        """
+        max_lead = float(self.cfg.lead_seconds)
+        if not bool(self.cfg.get("adaptive_lead", False)):
+            return max_lead
+        distance = float(np.linalg.norm(relative_position))
+        if distance <= 1e-6:
+            return 0.0
+        speed_max = float(self.action_cfg.velocity_max)
+        target_speed_sq = float(np.dot(target_velocity, target_velocity))
+        denom = speed_max * speed_max - target_speed_sq
+        if denom > 1e-6:
+            radial_proj = float(np.dot(relative_position, target_velocity))
+            discriminant = radial_proj * radial_proj + denom * distance * distance
+            t_go = (radial_proj + float(np.sqrt(max(0.0, discriminant)))) / denom
+        else:
+            t_go = distance / max(speed_max, 1e-6)
+        return float(np.clip(t_go, 0.0, max_lead))
 
     def reset(self) -> None:
         self._previous_action.fill(0.0)
@@ -76,11 +108,17 @@ class GazeboExpertController:
 
         # Full-speed pursuit of the lead point: no docking offset and no
         # relative-speed cap — only the airframe's velocity_max applies.
-        lead_seconds = float(self.cfg.lead_seconds)
+        relative = target_position - interceptor_position
+        lead_seconds = self._compute_lead_time(relative, target_velocity)
+        accel_horizon = (
+            min(lead_seconds, float(self.cfg.get("accel_lead_max_seconds", 0.4)))
+            if bool(self.cfg.get("adaptive_lead", False))
+            else lead_seconds
+        )
         lead_point = (
             target_position
             + target_velocity * lead_seconds
-            + 0.5 * self._target_acceleration * lead_seconds ** 2
+            + 0.5 * self._target_acceleration * accel_horizon ** 2
         )
         chase = lead_point - interceptor_position
         chase_norm = float(np.linalg.norm(chase))

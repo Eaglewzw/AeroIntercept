@@ -26,12 +26,10 @@ def episode_files(data_dir) -> list[Path]:
 
 def load_manifest(data_dir) -> dict:
     path = Path(data_dir) / "manifest.json"
-    if not path.is_file():
-        raise FileNotFoundError(f"missing dataset manifest: {path}")
     with path.open("r", encoding="utf-8") as stream:
         manifest = json.load(stream)
-    version = int(manifest.get("schema_version", -1))
-    if version != DATASET_SCHEMA_VERSION:
+    version = manifest["schema_version"]
+    if type(version) is not int or version != DATASET_SCHEMA_VERSION:
         raise ValueError(
             f"unsupported dataset schema {version}; expected "
             f"{DATASET_SCHEMA_VERSION}")
@@ -122,6 +120,40 @@ def _ensure_split_coverage(paths, train, validation, strata, coverage):
     return train, validation
 
 
+def apply_horizontal_flip(sample: dict) -> dict:
+    """Mirror one BC sequence left-to-right across the aircraft XZ body plane.
+
+    All visual and kinematic labels stay physically consistent in FRD body
+    coordinates:
+    - ``frames`` ([S, F, 3, H, W]): mirror along width axis W.
+    - ``actions`` ([S, 4] = [forward, right, down, yaw_rate]): negate right and yaw_rate.
+    - ``future_position`` ([S, 3] = [forward, right, down]): negate right.
+    - ``self_state`` ([S, 6] = [vx, vy, vz, roll_rate, pitch_rate, yaw_rate]):
+      negate vy, roll_rate, and yaw_rate (polar/axial reflection across XZ).
+    - ``camera_target_xy`` ([S, 2] = [x, y]): negate horizontal x.
+    """
+    flipped = dict(sample)
+    flipped["frames"] = np.ascontiguousarray(sample["frames"][..., ::-1])
+    actions = sample["actions"].copy()
+    actions[..., 1] = -actions[..., 1]
+    actions[..., 3] = -actions[..., 3]
+    flipped["actions"] = actions
+    future = sample["future_position"].copy()
+    future[..., 1] = -future[..., 1]
+    flipped["future_position"] = future
+    if "self_state" in sample:
+        self_state = sample["self_state"].copy()
+        self_state[..., 1] = -self_state[..., 1]
+        self_state[..., 3] = -self_state[..., 3]
+        self_state[..., 5] = -self_state[..., 5]
+        flipped["self_state"] = self_state
+    if "camera_target_xy" in sample:
+        camera_xy = sample["camera_target_xy"].copy()
+        camera_xy[..., 0] = -camera_xy[..., 0]
+        flipped["camera_target_xy"] = camera_xy
+    return flipped
+
+
 class EpisodeSequenceDataset(Dataset):
     """Read fixed windows with a bounded cache of decompressed episodes.
 
@@ -132,13 +164,21 @@ class EpisodeSequenceDataset(Dataset):
 
     def __init__(self, paths, sequence_length: int, history_frames: int = 2,
                  cache_size: int = 16, self_state_dim: int = 0,
-                 camera_supervision: bool = False):
+                 camera_supervision: bool = False,
+                 horizontal_flip_prob: float = 0.0,
+                 flip_seed: int | None = None):
         self.paths = [Path(path) for path in paths]
         self.sequence_length = int(sequence_length)
         self.history_frames = int(history_frames)
         if self.sequence_length < 1 or self.history_frames < 1:
             raise ValueError("sequence_length and history_frames must be positive")
-        self.cache_size = max(1, int(cache_size))
+        self.cache_size = int(cache_size)
+        if self.cache_size < 1:
+            raise ValueError("cache_size must be positive")
+        self.horizontal_flip_prob = float(horizontal_flip_prob)
+        if not np.isfinite(self.horizontal_flip_prob) or not 0.0 <= self.horizontal_flip_prob <= 1.0:
+            raise ValueError("horizontal_flip_prob must be finite and in [0, 1]")
+        self._flip_rng = np.random.default_rng(flip_seed) if self.horizontal_flip_prob > 0.0 else None
         self.self_state_dim = int(self_state_dim)
         self.camera_supervision = bool(camera_supervision)
         self._cache = OrderedDict()
@@ -189,11 +229,11 @@ class EpisodeSequenceDataset(Dataset):
         # NpzFile does not cache decompressed arrays. Read RGB once; repeatedly
         # indexing frames here inflated 640x640 dataset startup I/O fivefold.
         frames = shard["frames"]
+        if frames.ndim != 4 or frames.shape[1] != 3:
+            raise ValueError(f"{path}: frames must have shape [T,3,H,W]")
         length = int(frames.shape[0])
         if length < 1:
             raise ValueError(f"{path} is empty")
-        if frames.ndim != 4 or frames.shape[1] != 3:
-            raise ValueError(f"{path}: frames must have shape [T,3,H,W]")
         if frames.dtype != np.uint8:
             raise ValueError(f"{path}: frames must use uint8 storage")
         if shard["actions"].shape != (length, 4):
@@ -203,9 +243,6 @@ class EpisodeSequenceDataset(Dataset):
         for name in ("collision_risk", "confidence"):
             if shard[name].shape != (length,):
                 raise ValueError(f"{path}: {name} must have shape [T]")
-        for name in REQUIRED_ARRAYS[1:]:
-            if int(shard[name].shape[0]) != length:
-                raise ValueError(f"{path}: {name} length does not match frames")
         return length
 
     def __len__(self):
@@ -263,4 +300,6 @@ class EpisodeSequenceDataset(Dataset):
             mask = np.concatenate([
                 mask, np.zeros(padding, dtype=np.float32)])
         result["mask"] = mask
+        if self._flip_rng is not None and float(self._flip_rng.random()) < self.horizontal_flip_prob:
+            result = apply_horizontal_flip(result)
         return result

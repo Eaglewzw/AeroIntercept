@@ -19,6 +19,9 @@ class DotDict(dict):
 
 
 def load_config(path=None) -> DotDict:
-    path = path or DEFAULT_CONFIG
+    path = DEFAULT_CONFIG if path is None else path
     with open(path, "r", encoding="utf-8") as f:
-        return DotDict(yaml.safe_load(f))
+        values = yaml.safe_load(f)
+    if not isinstance(values, dict):
+        raise ValueError(f"{path}: configuration must be a YAML mapping")
+    return DotDict(values)

@@ -2,7 +2,7 @@
 # Launch only processes created here; never edits or globally kills ros2_ws/PX4.
 set -eo pipefail
 
-PROJECT_ROOT="/home/verser/Python/AeroIntercept"
+PROJECT_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd)"
 PX4_ROOT="/home/verser/PX4-Autopilot"
 ROS_WORKSPACE="/home/verser/ros2_ws"
 WORLD_FILE="$PROJECT_ROOT/assets/gazebo/worlds/aerointercept_park.sdf"
@@ -11,17 +11,19 @@ TARGET_BINARY="$ROS_WORKSPACE/build/uav_target_sim/uav_target_sim"
 RUNTIME_DIR="/tmp/aerointercept_gazebo"
 SOCKET_PATH="$RUNTIME_DIR/bridge.sock"
 HEADLESS=0
+REPEATABLE=0
 MODE="circle"
 SEED=0
 TARGET_SPAWN_NORTH_M=10.0
 
 usage() {
-  echo "usage: $0 [--headless] [--mode MODE] [--seed N] [--socket PATH] [--initial-distance METERS]"
+  echo "usage: $0 [--headless] [--repeatable] [--mode MODE] [--seed N] [--socket PATH] [--initial-distance METERS]"
 }
 
 while (($#)); do
   case "$1" in
     --headless) HEADLESS=1; shift ;;
+    --repeatable) REPEATABLE=1; shift ;;
     --mode) MODE="$2"; shift 2 ;;
     --seed) SEED="$2"; shift 2 ;;
     --socket) SOCKET_PATH="$2"; shift 2 ;;
@@ -77,8 +79,14 @@ source /opt/ros/humble/setup.bash
 source "$ROS_WORKSPACE/install/setup.bash"
 export ROS_LOG_DIR="$RUNTIME_DIR/ros_logs"
 export PYTHONPATH="$PROJECT_ROOT${PYTHONPATH:+:$PYTHONPATH}"
+MODEL_ARGS=()
+BRIDGE_ARGS=()
+if ((REPEATABLE)); then
+  MODEL_ARGS+=(--pose-frequency 250 --triggered-camera)
+  BRIDGE_ARGS+=(--repeatable)
+fi
 /usr/bin/python3 -s -m aerointercept.gazebo.prepare_models \
-  --source "$PX4_ROOT/Tools/simulation/gz/models" --output "$RUNTIME_DIR/models"
+  --source "$PX4_ROOT/Tools/simulation/gz/models" --output "$RUNTIME_DIR/models" "${MODEL_ARGS[@]}"
 /usr/bin/python3 -s -m aerointercept.gazebo.scripts.audit_model_frames \
   --models "$RUNTIME_DIR/models" --output "$RUNTIME_DIR/model_frame_audit.json"
 PARK_MODEL_ROOT="$PROJECT_ROOT/assets/gazebo/models/aerointercept_park_surface"
@@ -86,9 +94,9 @@ export GZ_SIM_RESOURCE_PATH="$RUNTIME_DIR/models:$PROJECT_ROOT/assets/gazebo/mod
 
 echo "[AeroIntercept] logs: $RUNTIME_DIR"
 if ((HEADLESS)); then
-  gz sim -v 4 -r -s "$WORLD_FILE" >"$RUNTIME_DIR/gazebo.log" 2>&1 &
+  gz sim --seed "$SEED" -v 4 -r -s "$WORLD_FILE" >"$RUNTIME_DIR/gazebo.log" 2>&1 &
 else
-  gz sim -r "$WORLD_FILE" >"$RUNTIME_DIR/gazebo.log" 2>&1 &
+  gz sim --seed "$SEED" -r "$WORLD_FILE" >"$RUNTIME_DIR/gazebo.log" 2>&1 &
 fi
 PIDS+=("$!")
 
@@ -127,7 +135,7 @@ PIDS+=("$!")
 /usr/bin/python3 -s "$PROJECT_ROOT/aerointercept/gazebo/ros_bridge.py" \
   --socket "$SOCKET_PATH" --image-topic /camera/image \
   --target-origin-ned "$TARGET_SPAWN_NORTH_M" 0 0 --reset-position-ned 0 0 -6 \
-  --camera-mount-yaw-offset 0 --mode "$MODE" --seed "$SEED" \
+  --camera-mount-yaw-offset 0 --mode "$MODE" --seed "$SEED" "${BRIDGE_ARGS[@]}" \
   >"$RUNTIME_DIR/training_bridge.log" 2>&1 &
 PIDS+=("$!")
 

@@ -6,7 +6,8 @@ import shutil
 import xml.etree.ElementTree as ET
 
 
-def prepare(source: Path, destination: Path) -> None:
+def prepare(source: Path, destination: Path, pose_frequency: int = 50,
+            triggered_camera: bool = False) -> None:
     model_names = ("x500_base", "OakD-Lite", "x500", "x500_depth")
     destination = destination.resolve()
     for model_name in model_names:
@@ -14,6 +15,10 @@ def prepare(source: Path, destination: Path) -> None:
         output = destination / model_name
         output.mkdir(parents=True, exist_ok=True)
         tree = ET.parse(original / "model.sdf")
+        if model_name == "OakD-Lite" and triggered_camera:
+            camera = tree.getroot().find(".//sensor[@name='IMX214']/camera")
+            ET.SubElement(camera, "triggered").text = "true"
+            ET.SubElement(camera, "trigger_topic").text = "/aerointercept/camera/trigger"
         for include in tree.getroot().iter("include"):
             uri = include.find("uri")
             name = uri.text.removeprefix("model://")
@@ -40,7 +45,7 @@ def prepare(source: Path, destination: Path) -> None:
                 "publish_model_pose": "true", "publish_nested_model_pose": "false",
                 "publish_link_pose": "false", "publish_visual_pose": "false",
                 "publish_collision_pose": "false", "publish_sensor_pose": "false",
-                "use_pose_vector_msg": "true", "update_frequency": "50",
+                "use_pose_vector_msg": "true", "update_frequency": str(pose_frequency),
                 "topic": "/aerointercept/model_poses",
             }.items():
                 ET.SubElement(plugin, key).text = value
@@ -53,5 +58,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--pose-frequency", type=int, default=50)
+    parser.add_argument("--triggered-camera", action="store_true")
     args = parser.parse_args()
-    prepare(args.source, args.output)
+    prepare(args.source, args.output, args.pose_frequency, args.triggered_camera)
