@@ -57,7 +57,7 @@
 ## 模型架构
 
 <p align="center">
-  <a href="assets/docs/figures/current_model_architecture.png"><img src="assets/docs/figures/current_model_architecture.png" alt="双帧视觉编码、飞行状态融合与独立 Critic" width="90%"></a>
+  <a href="assets/docs/figures/model-architecture-6d-4d.png?raw=1"><img src="assets/docs/figures/model-architecture-6d-4d.png" alt="模型架构图，含六维飞行状态与四维输出" width="100%"></a>
 </p>
 
 ### 图中符号与参数

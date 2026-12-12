@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="500" viewBox="0 0 1200 500">
+  <title>AeroIntercept model architecture</title>
+  <desc>Two RGB frames and six state variables are the Actor inputs. The Actor outputs three components of velocity and one yaw rate. Training-only components are shown below the dashed line.</desc>
+  <style>
+    text { font-family: 'Liberation Serif','Times New Roman',serif; text-anchor: middle; fill: #121212; font-size: 24px }
+    .head { font-size: 30px; font-weight: bold }
+    .note { fill: #303030; font-size: 23px }
+    .math { font-size: 30px; font-style: italic }
+    .sub { font-size: 20px }
+    .cmd { font-size: 18px; font-style: normal }
+    .input { fill: #f8cdaf }
+    .model { fill: #dfecf7 }
+    .output { fill: #e2f0d9 }
+    .left { text-anchor: start; font-size: 24px }
+  </style>
+  <rect width="1200" height="500" fill="white"/>
+  <g stroke="#171717" stroke-width="2">
+    <rect class="input" x="24" y="62" width="206" height="126"/>
+    <rect class="input" x="24" y="218" width="538" height="172"/>
+    <rect class="model" x="340" y="62" width="222" height="126"/>
+    <rect class="model" x="674" y="62" width="202" height="328"/>
+    <rect class="output" x="928" y="62" width="248" height="328"/>
+  </g>
+  <g fill="none" stroke-width="2.6">
+    <path stroke="#d65a06" d="M231 125 H332 M563 304 H666"/>
+    <path stroke="#2476bd" d="M563 125 H666 M877 226 H920"/>
+    <path stroke="#49842b" d="M451 61 V33 H1052 V53"/>
+  </g>
+  <path fill="#d65a06" d="M339 125 l-11 -5 v10 Z M673 304 l-11 -5 v10 Z"/>
+  <path fill="#2476bd" d="M673 125 l-11 -5 v10 Z M927 226 l-11 -5 v10 Z"/>
+  <path fill="#49842b" d="M1052 61 l-5 -11 h10 Z"/>
+  <rect x="667" y="11" width="170" height="39" fill="white"/>
+  <text x="752" y="40">Yaw feedback</text>
+  <text class="head" x="127" y="103">RGB frames</text>
+  <text class="note" x="127" y="137">640 × 640 pixels</text>
+  <text class="note" x="127" y="165">2 frames</text>
+  <text class="math" x="285" y="110">I<tspan class="sub" dy="7">t−1</tspan><tspan dy="-7">, I</tspan><tspan class="sub" dy="7">t</tspan></text>
+  <text class="head" x="451" y="103">ResNet-18</text>
+  <text class="note" x="451" y="137">Multiscale encoding</text>
+  <text class="note" x="451" y="165">Spatial attention</text>
+  <text class="math" x="618" y="110">F<tspan class="sub" dy="7">t−1</tspan><tspan dy="-7">, F</tspan><tspan class="sub" dy="7">t</tspan></text>
+  <text class="head" x="293" y="257">Flight state (6D)</text>
+  <path d="M25 274 H561 M293 274 V389" fill="none" stroke="#a07656" stroke-width="1.5"/>
+  <text x="159" y="312">Linear velocity</text>
+  <text x="427" y="312">Angular velocity</text>
+  <text class="math" x="159" y="354">v<tspan class="sub" dy="7">x</tspan><tspan dy="-7">,  v</tspan><tspan class="sub" dy="7">y</tspan><tspan dy="-7">,  v</tspan><tspan class="sub" dy="7">z</tspan></text>
+  <text class="math" x="427" y="354">ω<tspan class="sub" dy="7">x</tspan><tspan dy="-7">,  ω</tspan><tspan class="sub" dy="7">y</tspan><tspan dy="-7">,  ω</tspan><tspan class="sub" dy="7">z</tspan></text>
+  <text class="math" x="618" y="289" font-weight="bold">v, ω</text>
+  <text class="head" x="775" y="179">Two-frame</text>
+  <text class="head" x="775" y="216">Transformer</text>
+  <path stroke="#7c96ad" stroke-width="1.4" d="M703 239 H847"/>
+  <text class="note" x="775" y="275">Visual and state</text>
+  <text class="note" x="775" y="304">feature fusion</text>
+  <text class="head" x="1052" y="104" style="font-size:28px">Actor output (4D)</text>
+  <path d="M929 125 H1175 M929 310 H1175" stroke="#819977" stroke-width="1.5"/>
+  <text class="left" x="947" y="167">X velocity</text>
+  <text class="left" x="947" y="226">Y velocity</text>
+  <text class="left" x="947" y="285">Z velocity</text>
+  <text class="left" x="947" y="357">Yaw rate</text>
+  <text class="math" x="1118" y="167">v<tspan class="cmd" dy="7">x,cmd</tspan></text>
+  <text class="math" x="1118" y="226">v<tspan class="cmd" dy="7">y,cmd</tspan></text>
+  <text class="math" x="1118" y="285">v<tspan class="cmd" dy="7">z,cmd</tspan></text>
+  <text class="math" x="1097" y="357">ψ</text>
+  <circle cx="1100" cy="336" r="2.1" fill="#121212"/>
+  <text class="cmd" x="1126" y="364">cmd</text>
+  <g transform="translate(0 145)">
+  <path stroke="#8b9198" stroke-width="1.5" stroke-dasharray="8 6" d="M28 265 H1172"/>
+  <text x="122" y="315" font-weight="bold" font-style="italic" style="font-size:27px">Training only</text>
+  <g stroke="#333" stroke-width="1.8" fill="#f2f4f6">
+    <rect x="247" y="284" width="223" height="46"/>
+    <rect x="749" y="284" width="208" height="46"/>
+  </g>
+  <text x="359" y="315" font-weight="bold">Auxiliary heads</text>
+  <text x="617" y="315">Prediction losses</text>
+  <text x="853" y="315" font-weight="bold">PPO Critic</text>
+  <text x="1093" y="315">Value estimate</text>
+  <path d="M471 307 H511 M958 307 H998" stroke="#626870" stroke-width="2"/>
+  <path d="M519 307 l-10 -5 v10 Z M1006 307 l-10 -5 v10 Z" fill="#626870"/>
+  </g>
+</svg>

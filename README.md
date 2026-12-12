@@ -60,7 +60,7 @@ The replay synchronizes the onboard view with its attention overlay, the Gazebo 
 ## Model Architecture
 
 <p align="center">
-  <a href="assets/docs/figures/current_model_architecture.png"><img src="assets/docs/figures/current_model_architecture.png" alt="Two-frame visual encoding, flight-state fusion, and a separate Critic" width="90%"></a>
+  <a href="assets/docs/figures/model-architecture-6d-4d.png?raw=1"><img src="assets/docs/figures/model-architecture-6d-4d.png" alt="Model architecture with six flight-state inputs and four Actor outputs" width="100%"></a>
 </p>
 
 ### Diagram Symbols and Dimensions
