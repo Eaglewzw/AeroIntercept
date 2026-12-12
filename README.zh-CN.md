@@ -57,7 +57,7 @@
 ## 模型架构
 
 <p align="center">
-  <a href="assets/docs/figures/model-architecture-6d-4d.png?raw=1"><img src="assets/docs/figures/model-architecture-6d-4d.png" alt="模型架构图，含六维飞行状态与四维输出" width="100%"></a>
+  <a href="https://raw.githubusercontent.com/Eaglewzw/AeroIntercept/refs/heads/main/assets/docs/figures/model-architecture-6d-4d.png"><img src="assets/docs/figures/model-architecture-6d-4d.png" alt="模型架构图，含六维飞行状态与四维输出" width="100%"></a>
 </p>
 
 ### 图中符号与参数
